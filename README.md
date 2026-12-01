@@ -1,235 +1,96 @@
-# Relatórios Avançados em SQL Northwind
+# Northwind SQL Analytics
 
-## Objetivo
+Análises de negócio em SQL sobre o banco **Northwind**, rodando em PostgreSQL com Docker. O projeto responde perguntas de receita, segmentação de clientes e desempenho de produtos usando CTEs, funções de janela (`LAG`, `NTILE`, `SUM() OVER`) e views.
 
-Este repositório tem como objetivo apresentar relatórios avançados construídos em SQL. As análises disponibilizadas aqui podem ser aplicadas em empresas de todos os tamanhos que desejam se tornar mais analíticas. Através destes relatórios, organizações poderão extrair insights valiosos de seus dados, ajudando na tomada de decisões estratégicas.
+## Perguntas que o projeto responde
 
-## Relatórios que vamos criar
+| # | Pergunta de negócio | Query |
+|---|---------------------|-------|
+| 01 | Qual foi a receita total em 1997? | [`01_receita_total_97.sql`](queries/01_receita_total_97.sql) |
+| 02 | Como a receita cresce mês a mês e qual o acumulado do ano (YTD)? | [`02_receitas_acumuladas_YTD.sql`](queries/02_receitas_acumuladas_YTD.sql) |
+| 03 | Quanto cada cliente já pagou no total? | [`03_receita_total_cliente.sql`](queries/03_receita_total_cliente.sql) |
+| 04 | Como dividir os clientes em 5 grupos por valor pago? | [`04_receite_total_grupo.sql`](queries/04_receite_total_grupo.sql) |
+| 05 | Quais clientes dos grupos 3, 4 e 5 podem entrar numa ação de marketing? | [`05_receita_total_grupo_low.sql`](queries/05_receita_total_grupo_low.sql) |
+| 06 | Quais são os 10 produtos que mais vendem? | [`06_top_10_produtos.sql`](queries/06_top_10_produtos.sql) |
+| 07 | Quais clientes do Reino Unido pagaram mais de US$ 1.000? | [`07_uk_clientes_pay_more_1000.sql`](queries/07_uk_clientes_pay_more_1000.sql) |
+| 08 | Quanto tempo cada cliente leva, em média, para fazer um novo pedido? | [`08_recompra_clientes.sql`](queries/08_recompra_clientes.sql) |
+| 09 | Qual transportadora mais atrasa entregas, e quanto atrasa em média? | [`09_pedidos_atrasados.sql`](queries/09_pedidos_atrasados.sql) |
+| 10 | Qual o ticket médio (receita por pedido) de cada país? | [`10_ticket_medio_pais.sql`](queries/10_ticket_medio_pais.sql) |
 
-1. **Relatórios de Receita**
-    
-    * Qual foi o total de receitas no ano de 1997?
+A receita de cada item é calculada como `unit_price * quantity * (1 - discount)`.
 
-    ```sql
-    CREATE VIEW total_revenues_1997_view AS
-    SELECT SUM((order_details.unit_price) * order_details.quantity * (1.0 - order_details.discount)) AS total_revenues_1997
-    FROM order_details
-    INNER JOIN (
-        SELECT order_id 
-        FROM orders 
-        WHERE EXTRACT(YEAR FROM order_date) = '1997'
-    ) AS ord 
-    ON ord.order_id = order_details.order_id;
-    ```
+## Como rodar
 
-    * Faça uma análise de crescimento mensal e o cálculo de YTD
+**Pré-requisito:** [Docker Desktop](https://www.docker.com/get-started) aberto e em execução.
 
-    ```sql
-    CREATE VIEW view_receitas_acumuladas AS
-    WITH ReceitasMensais AS (
-        SELECT
-            EXTRACT(YEAR FROM orders.order_date) AS Ano,
-            EXTRACT(MONTH FROM orders.order_date) AS Mes,
-            SUM(order_details.unit_price * order_details.quantity * (1.0 - order_details.discount)) AS Receita_Mensal
-        FROM
-            orders
-        INNER JOIN
-            order_details ON orders.order_id = order_details.order_id
-        GROUP BY
-            EXTRACT(YEAR FROM orders.order_date),
-            EXTRACT(MONTH FROM orders.order_date)
-    ),
-    ReceitasAcumuladas AS (
-        SELECT
-            Ano,
-            Mes,
-            Receita_Mensal,
-            SUM(Receita_Mensal) OVER (PARTITION BY Ano ORDER BY Mes) AS Receita_YTD
-        FROM
-            ReceitasMensais
-    )
-    SELECT
-        Ano,
-        Mes,
-        Receita_Mensal,
-        Receita_Mensal - LAG(Receita_Mensal) OVER (PARTITION BY Ano ORDER BY Mes) AS Diferenca_Mensal,
-        Receita_YTD,
-        (Receita_Mensal - LAG(Receita_Mensal) OVER (PARTITION BY Ano ORDER BY Mes)) / LAG(Receita_Mensal) OVER (PARTITION BY Ano ORDER BY Mes) * 100 AS Percentual_Mudanca_Mensal
-    FROM
-        ReceitasAcumuladas
-    ORDER BY
-        Ano, Mes;
-    ```
+```bash
+git clone https://github.com/lvgalvao/Northwind-SQL-Analytics.git
+cd Northwind-SQL-Analytics
+cp .env.example .env   # no Windows (PowerShell): copy .env.example .env
+docker compose up -d
+```
 
-2. **Segmentação de clientes**
-    
-    * Qual é o valor total que cada cliente já pagou até agora?
+O `.env` guarda usuário e senha do banco e do pgAdmin. Edite os valores se quiser, antes da primeira subida.
 
-    ```sql
-    CREATE VIEW view_total_revenues_per_customer AS
-    SELECT 
-        customers.company_name, 
-        SUM(order_details.unit_price * order_details.quantity * (1.0 - order_details.discount)) AS total
-    FROM 
-        customers
-    INNER JOIN 
-        orders ON customers.customer_id = orders.customer_id
-    INNER JOIN 
-        order_details ON order_details.order_id = orders.order_id
-    GROUP BY 
-        customers.company_name
-    ORDER BY 
-        total DESC;
-    ```
+Na primeira subida, o Postgres carrega o `northwind.sql` automaticamente. Para acompanhar:
 
-    * Separe os clientes em 5 grupos de acordo com o valor pago por cliente
+```bash
+docker compose logs -f db
+```
 
-    ```sql
-    CREATE VIEW view_total_revenues_per_customer_group AS
-    SELECT 
-    customers.company_name, 
-    SUM(order_details.unit_price * order_details.quantity * (1.0 - order_details.discount)) AS total,
-    NTILE(5) OVER (ORDER BY SUM(order_details.unit_price * order_details.quantity * (1.0 - order_details.discount)) DESC) AS group_number
-    FROM 
-        customers
-    INNER JOIN 
-        orders ON customers.customer_id = orders.customer_id
-    INNER JOIN 
-        order_details ON order_details.order_id = orders.order_id
-    GROUP BY 
-        customers.company_name
-    ORDER BY 
-        total DESC;
-    ```
+O banco está pronto quando aparecer `database system is ready to accept connections`.
 
+### Acessar o banco
 
-    * Agora somente os clientes que estão nos grupos 3, 4 e 5 para que seja feita uma análise de Marketing especial com eles
+**Pelo navegador (pgAdmin):**
 
-    ```sql
-    CREATE VIEW clients_to_marketing AS
-    WITH clientes_para_marketing AS (
-        SELECT 
-        customers.company_name, 
-        SUM(order_details.unit_price * order_details.quantity * (1.0 - order_details.discount)) AS total,
-        NTILE(5) OVER (ORDER BY SUM(order_details.unit_price * order_details.quantity * (1.0 - order_details.discount)) DESC) AS group_number
-    FROM 
-        customers
-    INNER JOIN 
-        orders ON customers.customer_id = orders.customer_id
-    INNER JOIN 
-        order_details ON order_details.order_id = orders.order_id
-    GROUP BY 
-        customers.company_name
-    ORDER BY 
-        total DESC
-    )
+1. Abra http://localhost:5050 e entre com `pgadmin4@pgadmin.org` / `postgres`.
+2. Em *Add New Server*, aba *Connection*: host `db`, porta `5432`, banco `northwind`, usuário `postgres`, senha `postgres`.
+3. Clique com o botão direito em `northwind`, abra o *Query Tool* e rode as queries da pasta `queries/`.
 
-    SELECT *
-    FROM clientes_para_marketing
-    WHERE group_number >= 3;
-    ```
+**Por um cliente instalado na sua máquina (DBeaver, psql, etc.):** host `localhost`, porta `55432`, mesmos usuário, senha e banco.
 
-3. **Top 10 Produtos Mais Vendidos**
-    
-    * Identificar os 10 produtos mais vendidos.
+### Comandos úteis
 
-    ```sql
-    CREATE VIEW top_10_products AS
-    SELECT products.product_name, SUM(order_details.unit_price * order_details.quantity * (1.0 - order_details.discount)) AS sales
-    FROM products
-    INNER JOIN order_details ON order_details.product_id = products.product_id
-    GROUP BY products.product_name
-    ORDER BY sales DESC;
-    ```
+| Comando | O que faz |
+|---------|-----------|
+| `docker compose down` | Para os serviços e mantém os dados |
+| `docker compose down -v` | Para os serviços e apaga os dados; o `northwind.sql` é recarregado na próxima subida |
 
-4. **Clientes do Reino Unido que Pagaram Mais de 1000 Dólares**
-    
-    * Quais clientes do Reino Unido pagaram mais de 1000 dólares?
+## Estrutura do repositório
 
-    ```sql
-    CREATE VIEW uk_clients_who_pay_more_then_1000 AS
-    SELECT customers.contact_name, SUM(order_details.unit_price * order_details.quantity * (1.0 - order_details.discount) * 100) / 100 AS payments
-    FROM customers
-    INNER JOIN orders ON orders.customer_id = customers.customer_id
-    INNER JOIN order_details ON order_details.order_id = orders.order_id
-    WHERE LOWER(customers.country) = 'uk'
-    GROUP BY customers.contact_name
-    HAVING SUM(order_details.unit_price * order_details.quantity * (1.0 - order_details.discount)) > 1000;
-    ```
+```
+.
+├── docker-compose.yml   # PostgreSQL 16 + pgAdmin
+├── .env.example         # modelo das variáveis de ambiente
+├── northwind.sql        # criação e carga das tabelas
+├── queries/             # queries de análise, uma por arquivo
+└── pics/                # diagrama entidade-relacionamento
+```
 
-## Contexto
+## Sobre o banco
 
-O banco de dados `Northwind` contém os dados de vendas de uma empresa  chamada `Northwind Traders`, que importa e exporta alimentos especiais de todo o mundo. 
+O Northwind é um banco de exemplo de uma empresa fictícia, a *Northwind Traders*, que importa e exporta alimentos de vários países. Ele funciona como um mini ERP e tem 14 tabelas. O diagrama abaixo mostra como elas se relacionam.
 
-O banco de dados Northwind é ERP com dados de clientes, pedidos, inventário, compras, fornecedores, remessas, funcionários e contabilidade.
+![Diagrama ER do Northwind](pics/northwind-er-diagram.png)
 
-O conjunto de dados Northwind inclui dados de amostra para o seguinte:
+| Área | Tabelas | O que guardam |
+|------|---------|---------------|
+| Vendas | `orders`, `order_details` | Cada pedido e os itens dele (produto, preço, quantidade e desconto) |
+| Clientes | `customers`, `customer_demographics`, `customer_customer_demo` | Empresas compradoras, país e segmentação demográfica |
+| Produtos | `products`, `categories`, `suppliers` | Catálogo, categorias e fornecedores |
+| Logística | `shippers` | Transportadoras que entregam os pedidos |
+| Equipe | `employees`, `employee_territories`, `territories`, `region` | Funcionários e as regiões e territórios que atendem |
+| Apoio | `us_states` | Lista de estados dos EUA |
 
-* **Fornecedores:** Fornecedores e vendedores da Northwind
-* **Clientes:** Clientes que compram produtos da Northwind
-* **Funcionários:** Detalhes dos funcionários da Northwind Traders
-* **Produtos:** Informações do produto
-* **Transportadoras:** Os detalhes dos transportadores que enviam os produtos dos comerciantes para os clientes finais
-* **Pedidos e Detalhes do Pedido:** Transações de pedidos de vendas ocorrendo entre os clientes e a empresa
+Neste projeto, as análises usam principalmente `orders`, `order_details`, `customers` e `products`. O caminho mais comum é `customers → orders → order_details → products`.
 
-O banco de dados `Northwind` inclui 14 tabelas e os relacionamentos entre as tabelas são mostrados no seguinte diagrama de relacionamento de entidades.
+## Próximos passos
 
-![northwind](https://github.com/lvgalvao/Northwind-SQL-Analytics/blob/main/pics/northwind-er-diagram.png?raw=true)
+- Criar uma view base de receita por item, para não repetir o cálculo em cada query.
+- Padronizar o arredondamento em duas casas decimais nos resultados finais.
+- Adicionar novas análises: curva ABC de produtos, receita por categoria, desempenho de funcionários e cohort mensal.
 
-## Objetivo
+## Créditos
 
-O objetivo desse 
-
-## Configuração Inicial
-
-### Manualmente
-
-Utilize o arquivo SQL fornecido, `nortwhind.sql`, para popular o seu banco de dados.
-
-### Com Docker e Docker Compose
-
-**Pré-requisito**: Instale o Docker e Docker Compose
-
-* [Começar com Docker](https://www.docker.com/get-started)
-* [Instalar Docker Compose](https://docs.docker.com/compose/install/)
-
-### Passos para configuração com Docker:
-
-1. **Iniciar o Docker Compose** Execute o comando abaixo para subir os serviços:
-    
-    ```
-    docker-compose up
-    ```
-    
-    Aguarde as mensagens de configuração, como:
-    
-    ```csharp
-    Creating network "northwind_psql_db" with driver "bridge"
-    Creating volume "northwind_psql_db" with default driver
-    Creating volume "northwind_psql_pgadmin" with default driver
-    Creating pgadmin ... done
-    Creating db      ... done
-    ```
-       
-2. **Conectar o PgAdmin** Acesse o PgAdmin pelo URL: [http://localhost:5050](http://localhost:5050), com a senha `postgres`. 
-
-Configure um novo servidor no PgAdmin:
-    
-    * **Aba General**:
-        * Nome: db
-    * **Aba Connection**:
-        * Nome do host: db
-        * Nome de usuário: postgres
-        * Senha: postgres Em seguida, selecione o banco de dados "northwind".
-
-3. **Parar o Docker Compose** Pare o servidor iniciado pelo comando `docker-compose up` usando Ctrl-C e remova os contêineres com:
-    
-    ```
-    docker-compose down
-    ```
-    
-4. **Arquivos e Persistência** Suas modificações nos bancos de dados Postgres serão persistidas no volume Docker `postgresql_data` e podem ser recuperadas reiniciando o Docker Compose com `docker-compose up`. Para deletar os dados do banco, execute:
-    
-    ```
-    docker-compose down -v
-    ```
+O banco Northwind é um conjunto de dados de exemplo originalmente distribuído pela Microsoft. O projeto foi inspirado em um curso de SQL analítico; as queries e a documentação aqui foram revisadas e ampliadas por mim.

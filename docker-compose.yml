@@ -1,38 +1,44 @@
-version: '3'
-
 services:
+  # Banco de dados PostgreSQL com o Northwind carregado na primeira subida
   db:
     container_name: db
-    image: postgres:latest
+    image: postgres:16
     environment:
-      POSTGRES_DB: northwind
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - postgresql_bin:/usr/lib/postgresql
+      # dados persistidos entre reinicializações
       - postgresql_data:/var/lib/postgresql/data
+      # scripts nesta pasta rodam só quando o banco é criado pela primeira vez
       - ./northwind.sql:/docker-entrypoint-initdb.d/northwind.sql
-      - ./files:/files
     ports:
-      - 55432:5432
+      # 127.0.0.1 restringe o acesso à sua própria máquina
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     networks:
       - db
 
+  # Interface web para consultar o banco (http://localhost:5050)
   pgadmin:
     container_name: pgadmin
     image: dpage/pgadmin4
     environment:
-      PGADMIN_DEFAULT_EMAIL: pgadmin4@pgadmin.org
-      PGADMIN_DEFAULT_PASSWORD: postgres
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD}
       PGADMIN_LISTEN_PORT: 5050
       PGADMIN_CONFIG_SERVER_MODE: 'False'
     volumes:
-      - postgresql_bin:/usr/lib/postgresql
-      - pgadmin_root_prefs:/root/.pgadmin
       - pgadmin_working_dir:/var/lib/pgadmin
-      - ./files:/files
     ports:
-      - 5050:5050
+      - "127.0.0.1:5050:5050"
+    depends_on:
+      db:
+        condition: service_healthy
     networks:
       - db
 
@@ -41,11 +47,5 @@ networks:
     driver: bridge
 
 volumes:
-  pgadmin_root_prefs:
-    driver: local
-  pgadmin_working_dir:
-    driver: local
   postgresql_data:
-    driver: local
-  postgresql_bin:
-    driver: local
+  pgadmin_working_dir:

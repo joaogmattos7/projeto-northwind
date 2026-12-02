@@ -93,4 +93,4 @@ Neste projeto, as análises usam principalmente `orders`, `order_details`, `cust
 
 ## Créditos
 
-O banco Northwind é um conjunto de dados de exemplo originalmente distribuído pela Microsoft. O projeto foi inspirado em um curso de SQL analítico; as queries e a documentação aqui foram revisadas e ampliadas por mim.
+O banco Northwind é um conjunto de dados de exemplo originalmente distribuído pela Microsoft. O projeto foi inspirado em um curso de SQL analítico da Jornada de dados; as queries e a documentação aqui foram revisadas e ampliadas por mim.
